@@ -21,12 +21,12 @@ async function fixture(t, variant) {
   const notifications = [];
   await new Promise((resolve, reject) => db.exec(`
     CREATE TABLE configuracion (llave TEXT PRIMARY KEY, valor TEXT);
-    CREATE TABLE alumnos (id INTEGER PRIMARY KEY, nombre TEXT, grupo_id INTEGER);
+    CREATE TABLE alumnos (id INTEGER PRIMARY KEY, nombre TEXT, grupo_id INTEGER, sexo TEXT, fecha_alta TEXT, fecha_baja TEXT);
     CREATE TABLE criterios (id INTEGER PRIMARY KEY, nombre TEXT, grupo_id INTEGER, campo TEXT, porcentaje REAL);
     CREATE TABLE trabajos_qr (id INTEGER PRIMARY KEY, alumno_id INTEGER, grupo_id INTEGER, fecha TEXT, campo TEXT, valor);
     CREATE TABLE asistencia (id INTEGER PRIMARY KEY, alumno_id INTEGER, grupo_id INTEGER, fecha TEXT, estado TEXT);
     CREATE TABLE notas (id INTEGER PRIMARY KEY, alumno_id INTEGER, criterio_id INTEGER, fecha TEXT, valor REAL);
-    INSERT INTO alumnos VALUES (1, 'Ana', 1), (2, 'Luis', 1), (3, 'Otro grupo', 2);
+    INSERT INTO alumnos (id, nombre, grupo_id) VALUES (1, 'Ana', 1), (2, 'Luis', 1), (3, 'Otro grupo', 2);
     INSERT INTO criterios VALUES
       (101, 'Trabajos', 1, 'LENGUAJES', 50), (102, 'Examen', 1, 'LENGUAJES', 50),
       (103, 'Asistencia', 1, 'LENGUAJES', 10), (104, 'Trabajos saberes', 1, 'SABERES', 100),

@@ -18,11 +18,11 @@ for (const edition of ['primaria']) {
     const run = (sql, params=[]) => new Promise((resolve,reject) => db.run(sql,params,function(e){e?reject(e):resolve(this)}));
     for (const sql of [
       'CREATE TABLE configuracion(llave TEXT PRIMARY KEY, valor TEXT)',
-      'CREATE TABLE alumnos(id INTEGER PRIMARY KEY, nombre TEXT, grupo_id INTEGER)',
+      'CREATE TABLE alumnos(id INTEGER PRIMARY KEY, nombre TEXT, grupo_id INTEGER, sexo TEXT, fecha_alta TEXT, fecha_baja TEXT)',
       'CREATE TABLE trabajos_qr(id INTEGER PRIMARY KEY, alumno_id INTEGER, grupo_id INTEGER, nombre_trabajo TEXT, campo TEXT, fecha TEXT, valor REAL)',
       'CREATE TABLE criterios(id INTEGER PRIMARY KEY, grupo_id INTEGER, campo TEXT, nombre TEXT, porcentaje REAL)',
       'CREATE TABLE notas(id INTEGER PRIMARY KEY, alumno_id INTEGER, criterio_id INTEGER, fecha TEXT, valor REAL)',
-      "INSERT INTO alumnos VALUES(1,'General',1),(2,'NEE',1),(3,'Otro grupo',2)",
+      "INSERT INTO alumnos (id,nombre,grupo_id) VALUES(1,'General',1),(2,'NEE',1),(3,'Otro grupo',2)",
       "INSERT INTO criterios VALUES(1,1,'LENGUAJES','Trabajos',50),(2,1,'LENGUAJES','TAREAS',50)",
       "INSERT INTO configuracion VALUES('fechaInicioStr','2026-08-31')",
       `INSERT INTO configuracion VALUES('periodos','{"3":{"fin":"2027-07-16"}}')`
