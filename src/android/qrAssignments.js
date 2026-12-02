@@ -9,7 +9,7 @@ function registerQrAssignments({ ipcMain, all, run, transaction, grupoValido, no
     return rows.length ? JSON.parse(rows[0].valor) : fallback;
   };
   const write = (key, value) => run('INSERT OR REPLACE INTO configuracion (llave, valor) VALUES (?, ?)', [key, JSON.stringify(value)]);
-  const roster = g => all('SELECT id, nombre FROM alumnos WHERE grupo_id = ? ORDER BY nombre', [g]);
+  const roster = g => all('SELECT id, nombre FROM alumnos WHERE grupo_id = ? AND fecha_baja IS NULL ORDER BY nombre', [g]);
   const idsValidos = (ids, alumnos) => {
     if (!Array.isArray(ids)) throw new Error('Selecciona los alumnos destinatarios.');
     const result = [...new Set(ids.map(Number))];

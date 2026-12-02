@@ -18,7 +18,7 @@ function registerSpecialists({ipcMain,db,transaction,onChange}) {
    if(cycle?.valor!==context.start)throw Error('Cambió el ciclo activo. Abre de nuevo el módulo.');
    for(const [id,r] of Object.entries(assignment.records||{})) {
      if(!old.students.some(s=>String(s.id)===id)||!Number.isFinite(r.grade)||r.grade<0||r.grade>10||r.email.toLowerCase()!==old.email.toLowerCase())throw Error('Respuesta inválida.');
-     if(!(await all('SELECT id FROM alumnos WHERE id=? AND grupo_id=?',[id,group.id])).length)throw Error('Un alumno ya no pertenece al grupo.');
+     if(!(await all('SELECT id FROM alumnos WHERE id=? AND grupo_id=? AND fecha_baja IS NULL',[id,group.id])).length)throw Error('Un alumno ya no pertenece al grupo.');
      const existing=await all('SELECT valor FROM notas WHERE alumno_id=? AND criterio_id=? AND fecha=?',[id,old.criterionId,old.end]);
      if(existing.length && (!old.records?.[id] || existing.some(n=>Number(n.valor)!==old.records[id].grade)))throw Error('Existe una calificación manual en la fecha del periodo. Revísala antes de importar.');
      await run('DELETE FROM notas WHERE alumno_id=? AND criterio_id=? AND fecha=?',[id,old.criterionId,old.end]);

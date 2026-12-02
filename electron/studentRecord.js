@@ -41,7 +41,7 @@ function installStudentRecord({ db, ipcMain, variante = 'secundaria' }) {
     const grupo = Number(contexto?.grupo_id);
     if (variante === 'primaria' && (!Number.isSafeInteger(grupo) || grupo < 1)) return [];
     const filtro = variante === 'primaria' ? 'WHERE a.grupo_id = ?' : "WHERE LOWER(COALESCE(g.tipo,'')) <> 'primaria'";
-    return all(`SELECT a.id, a.nombre, a.grupo_id, g.grado, g.seccion, g.disciplina_id, g.tipo, g.ciclo_escolar FROM alumnos a JOIN grupos_maestro g ON g.id = a.grupo_id ${filtro} ORDER BY a.nombre COLLATE NOCASE, g.grado, g.seccion, a.id`, variante === 'primaria' ? [grupo] : []);
+    return all(`SELECT a.id, a.nombre, a.grupo_id, g.grado, g.seccion, g.disciplina_id, g.tipo, g.ciclo_escolar FROM alumnos a JOIN grupos_maestro g ON g.id = a.grupo_id ${filtro} AND a.fecha_baja IS NULL ORDER BY a.nombre COLLATE NOCASE, g.grado, g.seccion, a.id`, variante === 'primaria' ? [grupo] : []);
   });
   handle('alumno-get-detalle', async id => {
     const alumno = await student(id);

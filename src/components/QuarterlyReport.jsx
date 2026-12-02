@@ -18,6 +18,8 @@ export default function QuarterlyReport({ ipc, contexto, grupo, periodo, trimest
   const [profiles, setProfiles] = useState({});
   const [attendance, setAttendance] = useState([]);
   const [observations, setObservations] = useState({});
+  const [matricula, setMatricula] = useState([]);
+  const [mesConcentrado, setMesConcentrado] = useState(() => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`; });
   const [loadError, setLoadError] = useState('');
   const [roundFinal, setRoundFinal] = useState(false);
   const roundingKey = `elara:quarterly-rounding:${variante}:${grupo?.id || ''}:${periodo?.inicio || ''}:${periodo?.fin || ''}`;
@@ -47,6 +49,36 @@ export default function QuarterlyReport({ ipc, contexto, grupo, periodo, trimest
     }).catch(error => { if (active) setLoadError(error?.message || 'No fue posible cargar todos los datos complementarios.'); });
     return () => { active = false; };
   }, [ipc, contexto, grupo?.id, periodo?.inicio, periodo?.fin, alumnos]);
+
+  useEffect(() => {
+    let active = true;
+    setMatricula([]);
+    if (!ipc || !grupo?.id) return () => { active = false; };
+    ipc.invoke('get-alumnos-matricula', grupo.id).then(rows => { if (active) setMatricula(Array.isArray(rows) ? rows : []); }).catch(error => {
+      if (active) setLoadError(prev => [prev, error?.message || 'No fue posible cargar el concentrado de matrícula.'].filter(Boolean).join(' '));
+    });
+    return () => { active = false; };
+  }, [ipc, grupo?.id]);
+
+  const resumenMatricula = useMemo(() => {
+    const [year, month] = mesConcentrado.split('-').map(Number);
+    if (!year || !month) return null;
+    const mes = `${year}-${String(month).padStart(2, '0')}`;
+    const finMes = `${mes}-${String(new Date(year, month, 0).getDate()).padStart(2, '0')}`;
+    const blank = () => ({ hombres: 0, mujeres: 0, sinDato: 0, total: 0 });
+    const rows = { altas: blank(), bajas: blank(), total: blank() };
+    const bucket = sexo => sexo === 'Hombre' ? 'hombres' : sexo === 'Mujer' ? 'mujeres' : 'sinDato';
+    for (const alumno of matricula) {
+      const field = bucket(alumno.sexo);
+      if (String(alumno.fecha_alta || '').startsWith(`${mes}-`)) rows.altas[field]++;
+      if (String(alumno.fecha_baja || '').startsWith(`${mes}-`)) rows.bajas[field]++;
+      const ingresado = !alumno.fecha_alta || alumno.fecha_alta <= finMes;
+      const seguiaInscrito = !alumno.fecha_baja || alumno.fecha_baja > finMes;
+      if (ingresado && seguiaInscrito) rows.total[field]++;
+    }
+    for (const row of Object.values(rows)) row.total = row.hombres + row.mujeres + row.sinDato;
+    return rows;
+  }, [matricula, mesConcentrado]);
 
   const attendanceByStudent = useMemo(() => {
     const grouped = {};
@@ -96,6 +128,13 @@ export default function QuarterlyReport({ ipc, contexto, grupo, periodo, trimest
     </header>
 
     {loadError && <p role="status" className="quarterly-load-note">Algunos datos complementarios no están disponibles: {loadError}</p>}
+    <section className="quarterly-summary quarterly-enrollment-summary">
+      <div className="quarterly-enrollment-heading"><h3>Concentrado mensual de matrícula</h3><label>Mes <input type="month" value={mesConcentrado} onChange={event => setMesConcentrado(event.target.value)} /></label></div>
+      <p>Altas y bajas registradas en el mes; total de alumnos inscritos al cierre del mes seleccionado.</p>
+      <table data-sheet-name="Concentrado mensual"><thead><tr><th>Movimiento</th><th>Hombres</th><th>Mujeres</th><th>Sin dato</th><th>Total</th></tr></thead><tbody>
+        {resumenMatricula && [['Altas del mes', resumenMatricula.altas], ['Bajas del mes', resumenMatricula.bajas], ['Total al cierre del mes', resumenMatricula.total]].map(([label, row]) => <tr key={label}><th scope="row">{label}</th><td>{row.hombres}</td><td>{row.mujeres}</td><td>{row.sinDato}</td><td><strong>{row.total}</strong></td></tr>)}
+      </tbody></table>
+    </section>
     <section className="quarterly-summary">
       <h3>Resumen general del grupo</h3>
       <table data-sheet-name="Resumen general">

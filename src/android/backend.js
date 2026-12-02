@@ -4,7 +4,10 @@ import * as evaluationQr from './evaluationQr.js';
 export function installHandlers({ db, universalDb, ipcMain, BrowserWindow }) {
 installIncidencias({ db, ipcMain });
 db.serialize(() => {
-db.run(`CREATE TABLE IF NOT EXISTS alumnos (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT, grupo_id INTEGER)`);
+db.run(`CREATE TABLE IF NOT EXISTS alumnos (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT, grupo_id INTEGER, sexo TEXT, fecha_alta TEXT, fecha_baja TEXT)`);
+db.run('ALTER TABLE alumnos ADD COLUMN sexo TEXT', () => {});
+db.run('ALTER TABLE alumnos ADD COLUMN fecha_alta TEXT', () => {});
+db.run('ALTER TABLE alumnos ADD COLUMN fecha_baja TEXT', () => {});
 db.run(`CREATE TABLE IF NOT EXISTS criterios (id INTEGER PRIMARY KEY AUTOINCREMENT, campo TEXT, nombre TEXT, porcentaje REAL, grupo_id INTEGER)`);
 db.run(`CREATE TABLE IF NOT EXISTS notas (id INTEGER PRIMARY KEY AUTOINCREMENT, alumno_id INTEGER, criterio_id INTEGER, fecha TEXT, valor REAL)`);
 db.run(`CREATE TABLE IF NOT EXISTS asistencia (id INTEGER PRIMARY KEY AUTOINCREMENT, alumno_id INTEGER, fecha TEXT, estado TEXT DEFAULT 'PRESENTE', grupo_id INTEGER, UNIQUE(alumno_id, fecha))`);
@@ -122,12 +125,19 @@ ipcMain.handle('get-grupos', async () => new Promise(r => db.all("SELECT * FROM 
 ipcMain.handle('add-grupo', async (e, g) => new Promise((r, j) => db.run("INSERT INTO grupos_maestro (grado, seccion, disciplina_id, tipo, ciclo_escolar) VALUES (?, ?, ?, ?, ?)", [g.grado, g.seccion, g.disciplina_id, g.tipo, g.ciclo_escolar], function(err){ err ? j(err) : r({id: this.lastID, ...g}) })));
 ipcMain.handle('delete-grupo', async (e, id) => new Promise(r => db.run("DELETE FROM grupos_maestro WHERE id = ?", [id], () => r(true))));
 ipcMain.handle('get-alumnos', async (e, grupo_id) => {
-    const query = grupo_id ? "SELECT * FROM alumnos WHERE grupo_id = ? ORDER BY nombre ASC" : "SELECT * FROM alumnos ORDER BY nombre ASC";
+    const query = grupo_id ? "SELECT * FROM alumnos WHERE grupo_id = ? AND fecha_baja IS NULL ORDER BY nombre ASC" : "SELECT * FROM alumnos WHERE fecha_baja IS NULL ORDER BY nombre ASC";
     const params = grupo_id ? [grupo_id] : [];
     return new Promise(r => db.all(query, params, (err, rows) => r(rows || [])));
 });
-ipcMain.handle('add-alumno', async (e, nombre, grupo_id) => new Promise((r, j) => db.run("INSERT INTO alumnos (nombre, grupo_id) VALUES (?, ?)", [nombre, grupo_id || null], function(err){ err ? j(err) : r(this.lastID) })));
-ipcMain.handle('delete-alumno', async (e, id) => new Promise(r => db.run("DELETE FROM alumnos WHERE id = ?", [id], () => r(true))));
+ipcMain.handle('get-alumnos-matricula', async (e, grupo_id) => new Promise((resolve, reject) => db.all('SELECT id, nombre, grupo_id, sexo, fecha_alta, fecha_baja FROM alumnos WHERE grupo_id = ? ORDER BY nombre COLLATE NOCASE', [grupo_id], (err, rows) => err ? reject(err) : resolve(rows || []))));
+ipcMain.handle('set-alumno-sexo', async (e, id, sexo) => new Promise((resolve, reject) => {
+  const value = ['Hombre', 'Mujer'].includes(sexo) ? sexo : null;
+  db.run('UPDATE alumnos SET sexo = ? WHERE id = ? AND fecha_baja IS NULL', [value, id], function(err) { err ? reject(err) : resolve(this.changes > 0); });
+}));
+function fechaLocalMatricula() { const today = new Date(); return [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-'); }
+function validarFechaBaja(fecha) { const value = String(fecha || ''); const parsed = new Date(`${value}T00:00:00Z`); if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value || value > fechaLocalMatricula()) throw new Error('La fecha de baja debe ser válida y no puede ser futura.'); return value; }
+ipcMain.handle('add-alumno', async (e, nombre, grupo_id) => new Promise((r, j) => db.run("INSERT INTO alumnos (nombre, grupo_id, fecha_alta) VALUES (?, ?, ?)", [nombre, grupo_id || null, fechaLocalMatricula()], function(err){ err ? j(err) : r(this.lastID) })));
+ipcMain.handle('delete-alumno', async (e, id, fecha = fechaLocalMatricula()) => new Promise((resolve, reject) => db.run("UPDATE alumnos SET fecha_baja = ? WHERE id = ? AND fecha_baja IS NULL", [validarFechaBaja(fecha), id], function(err) { err ? reject(err) : resolve(this.changes > 0); })));
 ipcMain.handle('get-vistos', async () => new Promise(r => db.all("SELECT * FROM vistos", (err, rows) => {
     const vistosMap = {};
     (rows || []).forEach(row => {
