@@ -118,6 +118,9 @@ function App() {
 
   // ESTADOS
   const [alumnos, setAlumnos] = useState([]);
+  const [alumnoParaBaja, setAlumnoParaBaja] = useState(null);
+  const [fechaBajaInput, setFechaBajaInput] = useState('');
+  const [guardandoBaja, setGuardandoBaja] = useState(false);
   const [grado, setGrado] = useState(() => localStorage.getItem('grado') ? parseInt(localStorage.getItem('grado')) : 3);
   const [configCiclo, setConfigCiclo] = useState({ fechaInicioStr: '2026-08-31', periodos: DEFAULT_PERIODOS });
   const acuerdosCTE = useCteCalendar(ipcRenderer, 'primaria', grupoActual, configCiclo);
@@ -656,16 +659,34 @@ function App() {
   const borrarAlumno = (id) => {
     const today = new Date();
     const fecha = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
-    const fechaBaja = prompt('Fecha de baja (AAAA-MM-DD):', fecha);
-    if (fechaBaja === null) return;
+    const alumno = alumnos.find(item => item.id === id);
+    setFechaBajaInput(fecha);
+    setAlumnoParaBaja(alumno || { id, nombre: 'este alumno' });
+  };
+  const confirmarBajaAlumno = async (event) => {
+    event.preventDefault();
+    if (!alumnoParaBaja || guardandoBaja) return;
+    const fechaBaja = String(fechaBajaInput || '').trim();
     const [year, month, day] = fechaBaja.split('-').map(Number);
     const fechaValidada = new Date(Date.UTC(year, month - 1, day));
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaBaja) || !Number.isFinite(fechaValidada.getTime()) || fechaValidada.toISOString().slice(0, 10) !== fechaBaja) return showToast('Escribe una fecha válida en formato AAAA-MM-DD.');
-    if (fechaBaja > fecha) return showToast('La fecha de baja no puede ser futura.');
-    if (!confirm('¿Dar de baja a este alumno? Sus datos y calificaciones se conservarán.')) return;
-    ipcRenderer.invoke('delete-alumno', id, fechaBaja).then(() => ipcRenderer.invoke('get-alumnos', grupoActual?.id).then(setAlumnos)).catch(error => showToast('No se pudo registrar la baja: ' + error.message));
-  };
-  const actualizarSexoAlumno = async (id, sexo) => {
+    const today = new Date();
+    const fechaHoy = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaBaja) || !Number.isFinite(fechaValidada.getTime()) || fechaValidada.toISOString().slice(0, 10) !== fechaBaja) { showToast('Elige una fecha valida para la baja.'); return; }
+    if (fechaBaja > fechaHoy) { showToast('La fecha de baja no puede ser futura.'); return; }
+    try {
+      setGuardandoBaja(true);
+      const changed = await ipcRenderer.invoke('delete-alumno', alumnoParaBaja.id, fechaBaja);
+      if (changed === false) throw new Error('El alumno ya no aparece en la lista activa.');
+      const updated = await ipcRenderer.invoke('get-alumnos', grupoActual?.id);
+      setAlumnos(Array.isArray(updated) ? updated : []);
+      setAlumnoParaBaja(null);
+      showToast('Baja registrada para ' + alumnoParaBaja.nombre + '.');
+    } catch (error) {
+      showToast('No se pudo registrar la baja: ' + (error?.message || 'error inesperado'));
+    } finally {
+      setGuardandoBaja(false);
+    }
+  };  const actualizarSexoAlumno = async (id, sexo) => {
     try { await ipcRenderer.invoke('set-alumno-sexo', id, sexo); setAlumnos(await ipcRenderer.invoke('get-alumnos', grupoActual?.id) || []); }
     catch (error) { showToast('No se pudo guardar el sexo del alumno: ' + error.message); }
   };
@@ -1255,11 +1276,24 @@ function App() {
 
     if(vista === 'GRUPO') {
       return (
-        <div className="pantalla-dosificador">
+        <div className="pantalla-dosificador grupo-matricula-screen">
           <div className="header-dosificador"><h2>👥 Mi Grupo ({grado}º Primaria)</h2><button className="btn-volver" onClick={()=>setVista('MENU')}>Volver</button></div>
           <nav aria-label="Gestión del grupo" style={{display:'flex',gap:10,flexWrap:'wrap',margin:'12px 0 20px'}}><button type="button" aria-pressed={seccionGestionGrupo==='lista'} className={seccionGestionGrupo==='lista'?'btn-guardar':'btn-volver'} onClick={()=>setSeccionGestionGrupo('lista')}>Lista del grupo</button><button type="button" aria-pressed={seccionGestionGrupo==='expedientes'} className={seccionGestionGrupo==='expedientes'?'btn-guardar':'btn-volver'} onClick={()=>setSeccionGestionGrupo('expedientes')}>Alumnos y expedientes</button></nav>
-          {seccionGestionGrupo==='expedientes' ? <Alumno ipcRenderer={ipcRenderer} variante='primaria' configCiclo={configCiclo} grupoActual={grupoActual} volverLabel="Lista del grupo" onVolver={()=>setSeccionGestionGrupo('lista')} /> : <div className="config-grid"><div className="columna-gestion"><h3>📋 Pegar Lista</h3><textarea value={textoPegado} onChange={e=>setTextoPegado(e.target.value)} style={{width:'95%',height:200}}/><button className="btn-guardar" onClick={procesarListaAlumnos}>{procesando?'...':'Agregar'}</button></div><div className="columna-gestion"><h3>🎓 Alumnos</h3><ul>{alumnos.map(a=><li key={a.id}>{a.nombre} <label>Sexo <select aria-label={`Sexo de ${a.nombre}`} value={a.sexo || ''} onChange={e=>actualizarSexoAlumno(a.id,e.target.value)}><option value="">Sin dato</option><option value="Hombre">Hombre</option><option value="Mujer">Mujer</option></select></label> <button type="button" onClick={()=>borrarAlumno(a.id)}>Dar de baja</button></li>)}</ul></div></div>}
-        </div>
+          {seccionGestionGrupo==='expedientes' ? <Alumno ipcRenderer={ipcRenderer} variante='primaria' configCiclo={configCiclo} grupoActual={grupoActual} volverLabel="Lista del grupo" onVolver={()=>setSeccionGestionGrupo('lista')} /> : <div className="config-grid"><div className="columna-gestion"><h3>📋 Pegar Lista</h3><textarea value={textoPegado} onChange={e=>setTextoPegado(e.target.value)} style={{width:'95%',height:200}}/><button className="btn-guardar" onClick={procesarListaAlumnos}>{procesando?'...':'Agregar'}</button></div><div className="columna-gestion"><h3>🎓 Alumnos</h3><ul className="grupo-matricula-list">{alumnos.map(a=><li className="grupo-matricula-item" key={a.id}><span className="grupo-matricula-name">{a.nombre}</span> <label>Sexo <select aria-label={`Sexo de ${a.nombre}`} value={a.sexo || ''} onChange={e=>actualizarSexoAlumno(a.id,e.target.value)}><option value="">Sin dato</option><option value="Hombre">Hombre</option><option value="Mujer">Mujer</option></select></label> <button type="button" className="btn-dar-baja-alumno" aria-label={`Dar de baja a ${a.nombre}`} onClick={()=>borrarAlumno(a.id)}>Dar de baja</button></li>)}</ul></div></div>}
+                  {alumnoParaBaja && <div className="baja-alumno-overlay" onClick={event => { if (event.target === event.currentTarget && !guardandoBaja) setAlumnoParaBaja(null); }}>
+            <div className="baja-alumno-dialog" role="dialog" aria-modal="true" aria-labelledby="baja-alumno-title">
+              <h3 id="baja-alumno-title">Dar de baja a {alumnoParaBaja.nombre}</h3>
+              <p>Se conservaran sus datos y calificaciones. El alumno dejara de aparecer en la lista activa.</p>
+              <form onSubmit={confirmarBajaAlumno}>
+                <label htmlFor="fecha-baja-alumno">Fecha de baja</label>
+                <input id="fecha-baja-alumno" type="date" required autoFocus value={fechaBajaInput} onChange={event => setFechaBajaInput(event.target.value)} />
+                <div className="baja-alumno-actions">
+                  <button type="button" className="baja-alumno-cancel" disabled={guardandoBaja} onClick={() => setAlumnoParaBaja(null)}>Cancelar</button>
+                  <button type="submit" className="btn-dar-baja-alumno" disabled={guardandoBaja}>{guardandoBaja ? 'Guardando...' : 'Confirmar baja'}</button>
+                </div>
+              </form>
+            </div>
+          </div>}</div>
       );
     }
 
