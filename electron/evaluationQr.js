@@ -99,7 +99,7 @@ function registerEvaluationHandlers({ ipcMain, db, variant = 'primaria', onChang
     const grupoId = grupoValido(grupo_id);
     validarFechas(inicio, fin, fin);
     const [alumnos, trabajos] = await Promise.all([
-      all('SELECT id, nombre FROM alumnos WHERE grupo_id = ? ORDER BY nombre', [grupoId]),
+      all('SELECT id, nombre FROM alumnos WHERE grupo_id = ? AND fecha_baja IS NULL ORDER BY nombre', [grupoId]),
       trabajosDelGrupo(grupoId, inicio, fin, campo)
     ]);
     const stats = new Map();

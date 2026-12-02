@@ -653,7 +653,22 @@ function App() {
           showToast("Error al agregar alumnos: " + error.message);
       }
   };
-  const borrarAlumno = (id) => { if(confirm("¿Borrar?")) ipcRenderer.invoke('delete-alumno', id).then(()=>ipcRenderer.invoke('get-alumnos', grupoActual?.id).then(setAlumnos)); };
+  const borrarAlumno = (id) => {
+    const today = new Date();
+    const fecha = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
+    const fechaBaja = prompt('Fecha de baja (AAAA-MM-DD):', fecha);
+    if (fechaBaja === null) return;
+    const [year, month, day] = fechaBaja.split('-').map(Number);
+    const fechaValidada = new Date(Date.UTC(year, month - 1, day));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaBaja) || !Number.isFinite(fechaValidada.getTime()) || fechaValidada.toISOString().slice(0, 10) !== fechaBaja) return showToast('Escribe una fecha válida en formato AAAA-MM-DD.');
+    if (fechaBaja > fecha) return showToast('La fecha de baja no puede ser futura.');
+    if (!confirm('¿Dar de baja a este alumno? Sus datos y calificaciones se conservarán.')) return;
+    ipcRenderer.invoke('delete-alumno', id, fechaBaja).then(() => ipcRenderer.invoke('get-alumnos', grupoActual?.id).then(setAlumnos)).catch(error => showToast('No se pudo registrar la baja: ' + error.message));
+  };
+  const actualizarSexoAlumno = async (id, sexo) => {
+    try { await ipcRenderer.invoke('set-alumno-sexo', id, sexo); setAlumnos(await ipcRenderer.invoke('get-alumnos', grupoActual?.id) || []); }
+    catch (error) { showToast('No se pudo guardar el sexo del alumno: ' + error.message); }
+  };
   const savePlan = () => ipcRenderer.invoke('save-planeacion', {...planData, grado, grupo_id: grupoActual?.id, semana:semanaPlan}).then(()=>showToast("✅ Planeación guardada")).catch(err=>showToast("No se guardó la planeación: "+(err.message||"error de almacenamiento"))); 
 
   const pdasFiltrados = useMemo(() => {
@@ -1243,7 +1258,7 @@ function App() {
         <div className="pantalla-dosificador">
           <div className="header-dosificador"><h2>👥 Mi Grupo ({grado}º Primaria)</h2><button className="btn-volver" onClick={()=>setVista('MENU')}>Volver</button></div>
           <nav aria-label="Gestión del grupo" style={{display:'flex',gap:10,flexWrap:'wrap',margin:'12px 0 20px'}}><button type="button" aria-pressed={seccionGestionGrupo==='lista'} className={seccionGestionGrupo==='lista'?'btn-guardar':'btn-volver'} onClick={()=>setSeccionGestionGrupo('lista')}>Lista del grupo</button><button type="button" aria-pressed={seccionGestionGrupo==='expedientes'} className={seccionGestionGrupo==='expedientes'?'btn-guardar':'btn-volver'} onClick={()=>setSeccionGestionGrupo('expedientes')}>Alumnos y expedientes</button></nav>
-          {seccionGestionGrupo==='expedientes' ? <Alumno ipcRenderer={ipcRenderer} variante='primaria' configCiclo={configCiclo} grupoActual={grupoActual} volverLabel="Lista del grupo" onVolver={()=>setSeccionGestionGrupo('lista')} /> : <div className="config-grid"><div className="columna-gestion"><h3>📋 Pegar Lista</h3><textarea value={textoPegado} onChange={e=>setTextoPegado(e.target.value)} style={{width:'95%',height:200}}/><button className="btn-guardar" onClick={procesarListaAlumnos}>{procesando?'...':'Agregar'}</button></div><div className="columna-gestion"><h3>🎓 Alumnos</h3><ul>{alumnos.map(a=><li key={a.id}>{a.nombre} <button onClick={()=>borrarAlumno(a.id)}>🗑️</button></li>)}</ul></div></div>}
+          {seccionGestionGrupo==='expedientes' ? <Alumno ipcRenderer={ipcRenderer} variante='primaria' configCiclo={configCiclo} grupoActual={grupoActual} volverLabel="Lista del grupo" onVolver={()=>setSeccionGestionGrupo('lista')} /> : <div className="config-grid"><div className="columna-gestion"><h3>📋 Pegar Lista</h3><textarea value={textoPegado} onChange={e=>setTextoPegado(e.target.value)} style={{width:'95%',height:200}}/><button className="btn-guardar" onClick={procesarListaAlumnos}>{procesando?'...':'Agregar'}</button></div><div className="columna-gestion"><h3>🎓 Alumnos</h3><ul>{alumnos.map(a=><li key={a.id}>{a.nombre} <label>Sexo <select aria-label={`Sexo de ${a.nombre}`} value={a.sexo || ''} onChange={e=>actualizarSexoAlumno(a.id,e.target.value)}><option value="">Sin dato</option><option value="Hombre">Hombre</option><option value="Mujer">Mujer</option></select></label> <button type="button" onClick={()=>borrarAlumno(a.id)}>Dar de baja</button></li>)}</ul></div></div>}
         </div>
       );
     }

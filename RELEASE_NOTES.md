@@ -1,3 +1,9 @@
+# Elara Primaria 1.0.61
+
+- Registra altas y bajas de alumnos con fecha, conservando su expediente e historial.
+- Agrega en Evaluacion trimestral un concentrado mensual de altas, bajas y matricula al cierre, separado por hombres, mujeres y sin dato.
+- Conserva las activaciones de las aplicaciones con claves HMAC existentes.
+
 # Elara Primaria 1.0.57
 
 - Reune la lista, el perfil, las calificaciones y el expediente de cada alumno en el acceso del grupo.
@@ -91,3 +97,4 @@
 - Primaria: mantiene grado, seccion y escuela del grupo al cambiar de menu.
 
 Windows y macOS: actualiza desde Elara o instala sobre la version anterior. Android: requiere un APK firmado con la llave original para actualizar sin perder los datos.
+

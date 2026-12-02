@@ -128,7 +128,10 @@ const universalDb = new sqlite3.Database(universalDbPath, sqlite3.OPEN_READONLY,
 
 // --- 2. CREACIÓN DE TABLAS ---
 db.serialize(() => {
-  db.run(`CREATE TABLE IF NOT EXISTS alumnos (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT, grupo_id INTEGER)`);
+  db.run(`CREATE TABLE IF NOT EXISTS alumnos (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT, grupo_id INTEGER, sexo TEXT, fecha_alta TEXT, fecha_baja TEXT)`);
+  db.run('ALTER TABLE alumnos ADD COLUMN sexo TEXT', () => {});
+  db.run('ALTER TABLE alumnos ADD COLUMN fecha_alta TEXT', () => {});
+  db.run('ALTER TABLE alumnos ADD COLUMN fecha_baja TEXT', () => {});
   db.run(`CREATE TABLE IF NOT EXISTS criterios (id INTEGER PRIMARY KEY AUTOINCREMENT, campo TEXT, nombre TEXT, porcentaje REAL, grupo_id INTEGER)`);
   db.run(`CREATE TABLE IF NOT EXISTS notas (id INTEGER PRIMARY KEY AUTOINCREMENT, alumno_id INTEGER, criterio_id INTEGER, fecha TEXT, valor REAL)`);
   db.run(`CREATE TABLE IF NOT EXISTS asistencia (id INTEGER PRIMARY KEY AUTOINCREMENT, alumno_id INTEGER, fecha TEXT, estado TEXT DEFAULT 'PRESENTE', grupo_id INTEGER, UNIQUE(alumno_id, fecha))`);
@@ -442,11 +445,26 @@ ipcMain.handle('add-grupo', async (e, g) => new Promise((r, j) => db.run("INSERT
 ipcMain.handle('delete-grupo', async (e, id) => new Promise(r => db.run("DELETE FROM grupos_maestro WHERE id = ?", [id], () => r(true))));
 
 // -- ALUMNOS --
+function fechaLocalMatricula() {
+  const today = new Date();
+  return [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
+}
+function validarFechaBaja(fecha) {
+  const value = String(fecha || '');
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value || value > fechaLocalMatricula()) throw new Error('La fecha de baja debe ser válida y no puede ser futura.');
+  return value;
+}
 ipcMain.handle('get-alumnos', async (e, grupo_id) => {
-    const query = grupo_id ? "SELECT * FROM alumnos WHERE grupo_id = ? ORDER BY nombre ASC" : "SELECT * FROM alumnos ORDER BY nombre ASC";
+    const query = grupo_id ? "SELECT * FROM alumnos WHERE grupo_id = ? AND fecha_baja IS NULL ORDER BY nombre ASC" : "SELECT * FROM alumnos WHERE fecha_baja IS NULL ORDER BY nombre ASC";
     const params = grupo_id ? [grupo_id] : [];
     return new Promise(r => db.all(query, params, (err, rows) => r(rows || [])));
 });
+ipcMain.handle('get-alumnos-matricula', async (e, grupo_id) => new Promise((resolve, reject) => db.all('SELECT id, nombre, grupo_id, sexo, fecha_alta, fecha_baja FROM alumnos WHERE grupo_id = ? ORDER BY nombre COLLATE NOCASE', [grupo_id], (err, rows) => err ? reject(err) : resolve(rows || []))));
+ipcMain.handle('set-alumno-sexo', async (e, id, sexo) => new Promise((resolve, reject) => {
+  const value = ['Hombre', 'Mujer'].includes(sexo) ? sexo : null;
+  db.run('UPDATE alumnos SET sexo = ? WHERE id = ? AND fecha_baja IS NULL', [value, id], function(err) { err ? reject(err) : resolve(this.changes > 0); });
+}));
 ipcMain.handle('examscan-create-exam', async (_event, draft) => {
   examScan.validateDraft(draft);
   const groupId = Number(draft.grupo_id);
@@ -456,7 +474,7 @@ ipcMain.handle('examscan-create-exam', async (_event, draft) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(evaluationDate) || !Number.isFinite(parsedEvaluationDate.getTime()) || parsedEvaluationDate.toISOString().slice(0, 10) !== evaluationDate) throw new Error('La fecha de evaluación no es válida.');
   const criterion = await new Promise((resolve, reject) => db.get('SELECT id,campo FROM criterios WHERE id=? AND grupo_id=?', [criterionId, groupId], (err, row) => err ? reject(err) : resolve(row)));
   if (!criterion || normalizarExamField(criterion.campo) !== normalizarExamField(draft.campo_formativo)) throw new Error('El criterio del evaluador no pertenece al grupo y campo formativo seleccionados. Recarga la lista y vuelve a elegirlo.');
-  const alumnos = await new Promise((resolve, reject) => db.all('SELECT id, nombre FROM alumnos WHERE grupo_id=? ORDER BY nombre COLLATE NOCASE', [groupId], (err, rows) => err ? reject(err) : resolve(rows || [])));
+  const alumnos = await new Promise((resolve, reject) => db.all('SELECT id, nombre FROM alumnos WHERE grupo_id=? AND fecha_baja IS NULL ORDER BY nombre COLLATE NOCASE', [groupId], (err, rows) => err ? reject(err) : resolve(rows || [])));
   if (!alumnos.length) throw new Error('El grupo seleccionado no tiene alumnos inscritos.');
   const group = await new Promise((resolve, reject) => db.get('SELECT grado,seccion FROM grupos_maestro WHERE id=?', [groupId], (err, row) => err ? reject(err) : resolve(row)));
   if (!group) throw new Error('El grupo seleccionado ya no existe.');
@@ -508,8 +526,8 @@ ipcMain.handle('examscan-resolve-qr', async (_event, payload) => {
 });
 ipcMain.handle('examscan-save-result', async (_event, payload) => examScan.saveAttemptResult(db, payload));
 
-ipcMain.handle('add-alumno', async (e, nombre, grupo_id) => new Promise((r, j) => db.run("INSERT INTO alumnos (nombre, grupo_id) VALUES (?, ?)", [nombre, grupo_id || null], function(err){ err ? j(err) : r(this.lastID) })));
-ipcMain.handle('delete-alumno', async (e, id) => new Promise(r => db.run("DELETE FROM alumnos WHERE id = ?", [id], () => r(true))));
+ipcMain.handle('add-alumno', async (e, nombre, grupo_id) => new Promise((r, j) => db.run("INSERT INTO alumnos (nombre, grupo_id, fecha_alta) VALUES (?, ?, ?)", [nombre, grupo_id || null, fechaLocalMatricula()], function(err){ err ? j(err) : r(this.lastID) })));
+ipcMain.handle('delete-alumno', async (e, id, fecha = fechaLocalMatricula()) => new Promise((resolve, reject) => db.run("UPDATE alumnos SET fecha_baja = ? WHERE id = ? AND fecha_baja IS NULL", [validarFechaBaja(fecha), id], function(err) { err ? reject(err) : resolve(this.changes > 0); })));
 
 // -- VISTOS --
 ipcMain.handle('get-vistos', async () => new Promise(r => db.all("SELECT * FROM vistos", (err, rows) => {
