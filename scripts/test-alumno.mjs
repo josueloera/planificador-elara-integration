@@ -24,7 +24,7 @@ const utils=await import(toModule(readFileSync(path.join(root,'src/alumnoUtils.j
 async function fixture(t, filename=':memory:', variante='secundaria') {
   const sqlite=new DatabaseSync(filename);
   sqlite.exec(`CREATE TABLE IF NOT EXISTS grupos_maestro(id INTEGER PRIMARY KEY,grado INTEGER,seccion TEXT,disciplina_id INTEGER,tipo TEXT,ciclo_escolar TEXT);
-    CREATE TABLE IF NOT EXISTS alumnos(id INTEGER PRIMARY KEY,nombre TEXT,grupo_id INTEGER);
+    CREATE TABLE IF NOT EXISTS alumnos(id INTEGER PRIMARY KEY,nombre TEXT,grupo_id INTEGER,sexo TEXT,fecha_alta TEXT,fecha_baja TEXT);
     CREATE TABLE IF NOT EXISTS perfil_alumno(alumno_id INTEGER PRIMARY KEY,curp TEXT,foto_url TEXT);
     CREATE TABLE IF NOT EXISTS criterios(id INTEGER PRIMARY KEY,grupo_id INTEGER,campo TEXT,nombre TEXT,porcentaje REAL);
     CREATE TABLE IF NOT EXISTS notas(id INTEGER PRIMARY KEY,alumno_id INTEGER,criterio_id INTEGER,fecha TEXT,valor REAL);
@@ -40,7 +40,7 @@ async function fixture(t, filename=':memory:', variante='secundaria') {
   const invoke=(name,...args)=>handlers.get(name)({},...args);
   t.after(()=>sqlite.close());
   sqlite.exec(`INSERT OR IGNORE INTO grupos_maestro VALUES(1,1,'A',1,'Secundaria','2026-2027'),(2,2,'B',2,'Secundaria','2026-2027');
-    INSERT OR IGNORE INTO alumnos VALUES(1,'José Pérez',1),(2,'José Pérez',2);`);
+    INSERT OR IGNORE INTO alumnos(id,nombre,grupo_id) VALUES(1,'José Pérez',1),(2,'José Pérez',2);`);
   return {sqlite,api,invoke};
 }
 const file=(content='archivo',categoria='CURP')=>({nombre:'documento.txt',mime:'text/plain',categoria,tamano:Buffer.byteLength(content),contenido:Buffer.from(content).toString('base64')});
@@ -109,8 +109,8 @@ const seguimiento=await import(toModule(readFileSync(path.join(root,'src/alumnoS
 
 test('Primaria lista los mismos 17 alumnos del grupo activo aunque tenga tipo antiguo',async t=>{
   const f=await fixture(t,':memory:','primaria');
-  f.sqlite.exec("UPDATE grupos_maestro SET tipo='Materia Regular' WHERE id=1; INSERT INTO alumnos VALUES(90,'Huérfano',NULL),(91,'Grupo eliminado',99);");
-  for(let id=3;id<=18;id++)f.sqlite.prepare('INSERT INTO alumnos VALUES(?,?,1)').run(id,`Alumno ${id}`);
+  f.sqlite.exec("UPDATE grupos_maestro SET tipo='Materia Regular' WHERE id=1; INSERT INTO alumnos(id,nombre,grupo_id) VALUES(90,'Huérfano',NULL),(91,'Grupo eliminado',99);");
+  for(let id=3;id<=18;id++)f.sqlite.prepare('INSERT INTO alumnos(id,nombre,grupo_id) VALUES(?,?,1)').run(id,`Alumno ${id}`);
   assert.equal((await f.invoke('alumno-buscar',{grupo_id:1})).length,17);
   assert.ok((await f.invoke('alumno-buscar',{grupo_id:1})).every(a=>a.grupo_id===1));
   assert.deepEqual(await f.invoke('alumno-buscar'),[]);
@@ -119,7 +119,7 @@ test('Primaria lista los mismos 17 alumnos del grupo activo aunque tenga tipo an
 
 test('Secundaria busca entre grados válidos sin alumnos de Primaria ni grupos eliminados',async t=>{
   const f=await fixture(t);
-  f.sqlite.exec("INSERT INTO grupos_maestro VALUES(3,3,'C',1,'Primaria','2026-2027'); INSERT INTO alumnos VALUES(3,'Primaria',3),(4,'Sin grupo',NULL),(5,'Grupo eliminado',99);");
+  f.sqlite.exec("INSERT INTO grupos_maestro VALUES(3,3,'C',1,'Primaria','2026-2027'); INSERT INTO alumnos(id,nombre,grupo_id) VALUES(3,'Primaria',3),(4,'Sin grupo',NULL),(5,'Grupo eliminado',99);");
   assert.deepEqual((await f.invoke('alumno-buscar')).map(a=>a.id).sort(),[1,2]);
 });
 
