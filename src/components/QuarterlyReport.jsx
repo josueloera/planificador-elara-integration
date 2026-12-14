@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { notasDelPeriodo } from '../seguimientoDocente';
 import { formatQuarterlyFinal } from '../quarterlyFinalGrade.mjs';
+import ExportDocument from './ExportDocument';
+import ElaraExport from './ElaraExport';
 import './QuarterlyReport.css';
 
 const FIELDS = [
@@ -21,6 +23,7 @@ export default function QuarterlyReport({ ipc, contexto, grupo, periodo, trimest
   const [matricula, setMatricula] = useState([]);
   const [mesConcentrado, setMesConcentrado] = useState(() => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`; });
   const [loadError, setLoadError] = useState('');
+  const [mostrarGraficas, setMostrarGraficas] = useState(false);
   const [roundFinal, setRoundFinal] = useState(false);
   const roundingKey = `elara:quarterly-rounding:${variante}:${grupo?.id || ''}:${periodo?.inicio || ''}:${periodo?.fin || ''}`;
   const periodName = periodo?.nombre || `${trimestre}º trimestre`;
@@ -60,25 +63,6 @@ export default function QuarterlyReport({ ipc, contexto, grupo, periodo, trimest
     return () => { active = false; };
   }, [ipc, grupo?.id]);
 
-  const resumenMatricula = useMemo(() => {
-    const [year, month] = mesConcentrado.split('-').map(Number);
-    if (!year || !month) return null;
-    const mes = `${year}-${String(month).padStart(2, '0')}`;
-    const finMes = `${mes}-${String(new Date(year, month, 0).getDate()).padStart(2, '0')}`;
-    const blank = () => ({ hombres: 0, mujeres: 0, sinDato: 0, total: 0 });
-    const rows = { altas: blank(), bajas: blank(), total: blank() };
-    const bucket = sexo => sexo === 'Hombre' ? 'hombres' : sexo === 'Mujer' ? 'mujeres' : 'sinDato';
-    for (const alumno of matricula) {
-      const field = bucket(alumno.sexo);
-      if (String(alumno.fecha_alta || '').startsWith(`${mes}-`)) rows.altas[field]++;
-      if (String(alumno.fecha_baja || '').startsWith(`${mes}-`)) rows.bajas[field]++;
-      const ingresado = !alumno.fecha_alta || alumno.fecha_alta <= finMes;
-      const seguiaInscrito = !alumno.fecha_baja || alumno.fecha_baja > finMes;
-      if (ingresado && seguiaInscrito) rows.total[field]++;
-    }
-    for (const row of Object.values(rows)) row.total = row.hombres + row.mujeres + row.sinDato;
-    return rows;
-  }, [matricula, mesConcentrado]);
 
   const attendanceByStudent = useMemo(() => {
     const grouped = {};
@@ -129,14 +113,12 @@ export default function QuarterlyReport({ ipc, contexto, grupo, periodo, trimest
 
     {loadError && <p role="status" className="quarterly-load-note">Algunos datos complementarios no están disponibles: {loadError}</p>}
     <section className="quarterly-summary quarterly-enrollment-summary">
-      <div className="quarterly-enrollment-heading"><h3>Concentrado mensual de matrícula</h3><label>Mes <input type="month" value={mesConcentrado} onChange={event => setMesConcentrado(event.target.value)} /></label></div>
+      <div className="quarterly-enrollment-heading"><h3>Concentrado mensual de matrícula</h3><label>Año <input type="number" min="2000" max="2200" value={mesConcentrado.slice(0,4)} onChange={event => setMesConcentrado(`${event.target.value}-${mesConcentrado.slice(5,7)}`)} /></label><ExportDocument title={`Concentrado mensual ${mesConcentrado.slice(0,4)}`} selector=".quarterly-enrollment-summary" table /></div>
       <p>Altas y bajas registradas en el mes; total de alumnos inscritos al cierre del mes seleccionado.</p>
-      <table data-sheet-name="Concentrado mensual"><thead><tr><th>Movimiento</th><th>Hombres</th><th>Mujeres</th><th>Sin dato</th><th>Total</th></tr></thead><tbody>
-        {resumenMatricula && [['Altas del mes', resumenMatricula.altas], ['Bajas del mes', resumenMatricula.bajas], ['Total al cierre del mes', resumenMatricula.total]].map(([label, row]) => <tr key={label}><th scope="row">{label}</th><td>{row.hombres}</td><td>{row.mujeres}</td><td>{row.sinDato}</td><td><strong>{row.total}</strong></td></tr>)}
-      </tbody></table>
+      <div className="quarterly-month-grid">{Array.from({length:12}, (_,i) => { const year=Number(mesConcentrado.slice(0,4)), month=i+1, mes=`${year}-${String(month).padStart(2,'0')}`, fin=`${mes}-${String(new Date(year,month,0).getDate()).padStart(2,'0')}`; const rows={altas:{hombres:0,mujeres:0,total:0},bajas:{hombres:0,mujeres:0,total:0},total:{hombres:0,mujeres:0,total:0}}; for(const a of matricula){const f=a.sexo==='Hombre'?'hombres':a.sexo==='Mujer'?'mujeres':null;if(String(a.fecha_alta||'').startsWith(`${mes}-`)){rows.altas.total++;if(f)rows.altas[f]++;}if(String(a.fecha_baja||'').startsWith(`${mes}-`)){rows.bajas.total++;if(f)rows.bajas[f]++;}if((!a.fecha_alta||a.fecha_alta<=fin)&&(!a.fecha_baja||a.fecha_baja>fin)){rows.total.total++;if(f)rows.total[f]++;}}  return <table key={mes} data-sheet-name={new Date(year,month-1,1).toLocaleDateString('es-MX',{month:'long'})}><caption>{new Date(year,month-1,1).toLocaleDateString('es-MX',{month:'long',year:'numeric'})}</caption><thead><tr><th>Movimiento</th><th>Hombres</th><th>Mujeres</th><th>Total</th></tr></thead><tbody>{[['Altas',rows.altas],['Bajas',rows.bajas],['Al cierre',rows.total]].map(([label,row])=><tr key={label}><th>{label}</th><td>{row.hombres}</td><td>{row.mujeres}</td><td><strong>{row.total}</strong></td></tr>)}</tbody></table>; })}</div>
     </section>
     <section className="quarterly-summary">
-      <h3>Resumen general del grupo</h3>
+      <div className="quarterly-enrollment-heading"><h3>Resumen general del grupo</h3><button type="button" onClick={() => setMostrarGraficas(true)}>Ver gráficas</button></div>
       <table data-sheet-name="Resumen general">
         <thead><tr><th>No.</th><th>Alumno</th>{(variante === 'primaria' ? FIELDS.map(([, label]) => label) : [grupo?.nombre_disciplina || 'Materia']).map(label => <th key={label}>{label}</th>)}<th>Promedio trimestral</th><th>Faltas</th></tr></thead>
         <tbody>{visibleAlumnos.map((alumno, index) => <tr key={alumno.id}>
@@ -158,11 +140,11 @@ export default function QuarterlyReport({ ipc, contexto, grupo, periodo, trimest
         const justificadas = faltas.filter(row => justified(row.estado));
         const presentes = records.length - faltas.length;
         const obs = observations[String(alumno.id)] || [];
-        return <article key={alumno.id} className="quarterly-student" data-page-break="true">
+        return <article key={alumno.id} className="quarterly-student" data-page-break="true" data-student-report={index}>
           <header className="quarterly-student-heading">
             <div><span>REPORTE INDIVIDUAL · {periodName}</span><h3>{alumno.nombre}</h3><p>{grupo?.grado || '—'}º {grupo?.seccion || ''} · {grupo?.ciclo_escolar || ''}</p></div>
           </header>
-          <h4>Información individual</h4>
+          <div className="quarterly-enrollment-heading"><h4>Información individual</h4><ElaraExport title={`Reporte individual ${alumno.nombre}`} selector={`[data-student-report="${index}"]`} /></div>
           <table data-sheet-name={`${index + 1} ${alumno.nombre}`}>
             <thead><tr><th>Sección</th><th>Concepto / fecha</th><th>Detalle</th><th>Comentario / referencia</th></tr></thead>
             <tbody>
@@ -173,12 +155,13 @@ export default function QuarterlyReport({ ipc, contexto, grupo, periodo, trimest
               <tr><th>Calificaciones</th><td>Promedio trimestral</td><td>{alumno.promedioFinal ?? '—'}</td><td>—</td></tr>
               <tr><th>Asistencia</th><td>Asistencias</td><td>{presentes}</td><td>Registros de asistencia del período</td></tr>
               <tr><th>Asistencia</th><td>Faltas</td><td>{faltas.length}</td><td>Justificadas: {justificadas.length}</td></tr>
-              {faltas.length ? faltas.map((row, i) => <tr key={`${row.fecha}-${i}`}><th>Falta</th><td>{row.fecha}</td><td>{row.estado}</td><td>{justified(row.estado) ? 'Justificada' : 'Sin indicación de justificación'}</td></tr>) : <tr><th>Asistencia</th><td>Faltas</td><td>Sin faltas registradas</td><td>{periodo?.inicio || '—'} al {periodo?.fin || '—'}</td></tr>}
+              <tr><th>Asistencia</th><td>Detalle de faltas</td><td colSpan="2"><details><summary>{faltas.length ? `Ver ${faltas.length} faltas (${justificadas.length} justificadas)` : 'Sin faltas registradas'}</summary>{faltas.map((row,i)=><div key={`${row.fecha}-${i}`}>{row.fecha} · {row.estado} · {justified(row.estado)?'Justificada':'Sin indicación de justificación'}</div>)}</details></td></tr>
               {obs.length ? obs.map((note, i) => <tr key={`${note.fecha}-${i}`}><th>Observaciones</th><td>{note.fecha} · {note.campo || 'General'}</td><td>{note.observaciones || ''}</td><td>{[note.retroalimentacion, note.comentarios].filter(Boolean).join(' · ')}</td></tr>) : <tr><th>Observaciones</th><td>{periodName}</td><td>Sin observaciones registradas</td><td>—</td></tr>}
             </tbody>
           </table>
         </article>;
       })}
     </div>
+    {mostrarGraficas && <div className="quarterly-modal-backdrop no-print" onMouseDown={event => { if(event.target===event.currentTarget)setMostrarGraficas(false); }}><section className="quarterly-modal" role="dialog" aria-modal="true" aria-label="Gráficas de calificaciones"><button type="button" onClick={() => setMostrarGraficas(false)}>Cerrar</button><h2>Calificaciones del grupo</h2><p>Promedio trimestral por alumno</p><div className="quarterly-chart">{visibleAlumnos.map(alumno=>{const n=Number(alumno.promedioFinal)||0;return <div key={alumno.id} title={`${alumno.nombre}: ${n}`}><span style={{height:`${Math.max(3,Math.min(100,n*10))}%`}}/><small>{alumno.nombre}</small><b>{n||'—'}</b></div>})}</div></section></div>}
   </section>;
 }
