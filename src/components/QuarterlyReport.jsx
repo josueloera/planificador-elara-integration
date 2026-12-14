@@ -16,12 +16,29 @@ const normalized = value => text(value).replace(/_/g, ' ').normalize('NFD').repl
 const absent = estado => normalized(estado).startsWith('FALTA') || ['AUSENTE', 'INASISTENCIA', 'NO ASISTIO'].includes(normalized(estado));
 const justified = estado => normalized(estado).includes('JUSTIFIC');
 
-export default function QuarterlyReport({ ipc, contexto, grupo, periodo, trimestre, alumnos, variante }) {
+export default function QuarterlyReport({ ipc, contexto, grupo, periodo, trimestre, alumnos, variante, calendario }) {
   const [profiles, setProfiles] = useState({});
   const [attendance, setAttendance] = useState([]);
   const [observations, setObservations] = useState({});
   const [matricula, setMatricula] = useState([]);
-  const [mesConcentrado, setMesConcentrado] = useState(() => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`; });
+  const cicloFechaInicio = calendario?.fechaInicioStr || '2026-08-31';
+  const mesesCiclo = useMemo(() => {
+    const [yearRaw, monthRaw] = cicloFechaInicio.split('-').map(Number);
+    const start = new Date(yearRaw || new Date().getFullYear(), (monthRaw || 8) - 1, 1);
+    return Array.from({ length: 12 }, (_, offset) => {
+      const date = new Date(start.getFullYear(), start.getMonth() + offset, 1);
+      return { value: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`, date, label: new Intl.DateTimeFormat('es-MX', { month: 'long' }).format(date) };
+    });
+  }, [cicloFechaInicio]);
+  const [mesConcentrado, setMesConcentrado] = useState(() => {
+    const now = new Date();
+    const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    return mesesCiclo.some(month => month.value === current) ? current : mesesCiclo[0]?.value || current;
+  });
+  const [mostrarConcentrado, setMostrarConcentrado] = useState(false);
+  const mesConcentradoActivo = mesesCiclo.some(month => month.value === mesConcentrado) ? mesConcentrado : mesesCiclo[0]?.value;
+  const mesCicloActivo = mesesCiclo.find(month => month.value === mesConcentradoActivo);
+  const cicloEscolarLabel = grupo?.ciclo_escolar || (mesesCiclo.length ? `${mesesCiclo[0].date.getFullYear()}-${mesesCiclo[11].date.getFullYear()}` : '');
   const [loadError, setLoadError] = useState('');
   const [mostrarGraficas, setMostrarGraficas] = useState(false);
   const [roundFinal, setRoundFinal] = useState(false);
@@ -63,6 +80,19 @@ export default function QuarterlyReport({ ipc, contexto, grupo, periodo, trimest
     return () => { active = false; };
   }, [ipc, grupo?.id]);
 
+  const resumenMes = useMemo(() => {
+    if (!mesConcentradoActivo) return null;
+    const [year, month] = mesConcentradoActivo.split('-').map(Number);
+    const finMes = `${mesConcentradoActivo}-${String(new Date(year, month, 0).getDate()).padStart(2, '0')}`;
+    const rows = { altas: { hombres: 0, mujeres: 0, total: 0 }, bajas: { hombres: 0, mujeres: 0, total: 0 }, total: { hombres: 0, mujeres: 0, total: 0 } };
+    for (const alumno of matricula) {
+      const field = alumno.sexo === 'Hombre' ? 'hombres' : alumno.sexo === 'Mujer' ? 'mujeres' : null;
+      if (String(alumno.fecha_alta || '').startsWith(`${mesConcentradoActivo}-`)) { rows.altas.total++; if (field) rows.altas[field]++; }
+      if (String(alumno.fecha_baja || '').startsWith(`${mesConcentradoActivo}-`)) { rows.bajas.total++; if (field) rows.bajas[field]++; }
+      if ((!alumno.fecha_alta || alumno.fecha_alta <= finMes) && (!alumno.fecha_baja || alumno.fecha_baja > finMes)) { rows.total.total++; if (field) rows.total[field]++; }
+    }
+    return rows;
+  }, [matricula, mesConcentradoActivo]);
 
   const attendanceByStudent = useMemo(() => {
     const grouped = {};
@@ -113,9 +143,9 @@ export default function QuarterlyReport({ ipc, contexto, grupo, periodo, trimest
 
     {loadError && <p role="status" className="quarterly-load-note">Algunos datos complementarios no están disponibles: {loadError}</p>}
     <section className="quarterly-summary quarterly-enrollment-summary">
-      <div className="quarterly-enrollment-heading"><h3>Concentrado mensual de matrícula</h3><label>Año <input type="number" min="2000" max="2200" value={mesConcentrado.slice(0,4)} onChange={event => setMesConcentrado(`${event.target.value}-${mesConcentrado.slice(5,7)}`)} /></label><ExportDocument title={`Concentrado mensual ${mesConcentrado.slice(0,4)}`} selector=".quarterly-enrollment-summary" table /></div>
-      <p>Altas y bajas registradas en el mes; total de alumnos inscritos al cierre del mes seleccionado.</p>
-      <div className="quarterly-month-grid">{Array.from({length:12}, (_,i) => { const year=Number(mesConcentrado.slice(0,4)), month=i+1, mes=`${year}-${String(month).padStart(2,'0')}`, fin=`${mes}-${String(new Date(year,month,0).getDate()).padStart(2,'0')}`; const rows={altas:{hombres:0,mujeres:0,total:0},bajas:{hombres:0,mujeres:0,total:0},total:{hombres:0,mujeres:0,total:0}}; for(const a of matricula){const f=a.sexo==='Hombre'?'hombres':a.sexo==='Mujer'?'mujeres':null;if(String(a.fecha_alta||'').startsWith(`${mes}-`)){rows.altas.total++;if(f)rows.altas[f]++;}if(String(a.fecha_baja||'').startsWith(`${mes}-`)){rows.bajas.total++;if(f)rows.bajas[f]++;}if((!a.fecha_alta||a.fecha_alta<=fin)&&(!a.fecha_baja||a.fecha_baja>fin)){rows.total.total++;if(f)rows.total[f]++;}}  return <table key={mes} data-sheet-name={new Date(year,month-1,1).toLocaleDateString('es-MX',{month:'long'})}><caption>{new Date(year,month-1,1).toLocaleDateString('es-MX',{month:'long',year:'numeric'})}</caption><thead><tr><th>Movimiento</th><th>Hombres</th><th>Mujeres</th><th>Total</th></tr></thead><tbody>{[['Altas',rows.altas],['Bajas',rows.bajas],['Al cierre',rows.total]].map(([label,row])=><tr key={label}><th>{label}</th><td>{row.hombres}</td><td>{row.mujeres}</td><td><strong>{row.total}</strong></td></tr>)}</tbody></table>; })}</div>
+      <div className="quarterly-enrollment-heading"><h3>Concentrado mensual de matrícula · Ciclo {cicloEscolarLabel}</h3><label>Mes <select aria-label="Mes del ciclo escolar" value={mesConcentradoActivo || ''} onChange={event => { setMesConcentrado(event.target.value); setMostrarConcentrado(true); }}>{mesesCiclo.map(month => <option key={month.value} value={month.value}>{month.label} {month.date.getFullYear()}</option>)}</select></label><button type="button" onClick={() => setMostrarConcentrado(true)}>Ver concentrado</button></div>
+      <p>Selecciona un mes del calendario del ciclo escolar para consultar altas, bajas y matrícula al cierre.</p>
+      {mostrarConcentrado && <div className="quarterly-modal-backdrop no-print" onMouseDown={event => { if (event.target === event.currentTarget) setMostrarConcentrado(false); }}><section className="quarterly-modal quarterly-enrollment-modal" role="dialog" aria-modal="true" aria-label={`Concentrado de matrícula ${mesCicloActivo?.label || ''}`}><div className="quarterly-modal-heading"><div><span>CONCENTRADO DE MATRÍCULA · CICLO {cicloEscolarLabel}</span><h2>{mesCicloActivo ? `${mesCicloActivo.label} ${mesCicloActivo.date.getFullYear()}` : 'Mes seleccionado'}</h2></div><button type="button" aria-label="Cerrar concentrado" onClick={() => setMostrarConcentrado(false)}>Cerrar</button></div><ExportDocument title={`Concentrado mensual ${mesCicloActivo?.label || ''} ${cicloEscolarLabel}`} selector=".quarterly-enrollment-month-table" table /><table className="quarterly-enrollment-month-table" data-sheet-name={mesCicloActivo?.label || 'Concentrado mensual'}><thead><tr><th>Movimiento</th><th>Hombres</th><th>Mujeres</th><th>Total</th></tr></thead><tbody>{resumenMes && [['Altas del mes', resumenMes.altas], ['Bajas del mes', resumenMes.bajas], ['Total al cierre', resumenMes.total]].map(([label, row]) => <tr key={label}><th scope="row">{label}</th><td>{row.hombres}</td><td>{row.mujeres}</td><td><strong>{row.total}</strong></td></tr>)}</tbody></table></section></div>}
     </section>
     <section className="quarterly-summary">
       <div className="quarterly-enrollment-heading"><h3>Resumen general del grupo</h3><button type="button" onClick={() => setMostrarGraficas(true)}>Ver gráficas</button></div>
