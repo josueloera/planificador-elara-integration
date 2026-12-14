@@ -762,7 +762,7 @@ function App() {
         <div className="pantalla-menu">
           <div className="menu-header-zone">
             <div className="menu-header-glow"></div>
-            <div className={`elara-brand ${holidaySeason ? 'holiday' : ''}`}><div className="holiday-lights" aria-hidden="true">{['#e63946','#ffd166','#06d6a0','#4dabf7','#c77dff','#ff8c42','#e63946','#ffd166','#06d6a0','#4dabf7','#c77dff','#ff8c42'].map((color,i)=><i key={i} style={{'--bulb':color,'--delay':`${i*0.13}s`}} />)}</div><img src="./elara-icon.png" alt="Elara" style={{width:100,height:100,borderRadius:22}} /><h1 className="titulo-principal">ELARA</h1></div>
+            <div className={`elara-brand ${holidaySeason ? 'holiday' : ''}`}><div className="holiday-lights" aria-hidden="true">{['#e63946','#ffd166','#06d6a0','#4dabf7','#c77dff','#ff8c42','#e63946','#ffd166','#06d6a0','#4dabf7','#c77dff','#ff8c42'].map((color,i)=><i key={i} style={{'--bulb':color,'--delay':`${i*0.13}s`}} />)}</div><span className="elara-icon-wrap"><img src="./elara-icon.png" alt="Elara" style={{width:100,height:100,borderRadius:22}} /></span><h1 className="titulo-principal">ELARA</h1></div>
             <p className="menu-subtitle">Ciclo Escolar 2026 - 2027 </p>
             {licenciaInfo && (
               <div style={{display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '15px', marginTop: '10px'}}>
@@ -1136,7 +1136,7 @@ function App() {
             </div>
           </div>
           <p className="android-quarterly-status" role="status" style={{display: cargandoReporte || errorReporte || resumen.length === 0 ? 'block' : 'none'}}>{cargandoReporte ? 'Cargando alumnos y calificaciones…' : errorReporte || 'No hay alumnos registrados en el grupo seleccionado.'}</p><div className="tabs-trimestres no-print">{[1,2,3].map(id=><button key={id} className={`tab-btn ${trimestre===id?'activo':''}`} onClick={()=>setTrimestre(id)}>{configCiclo.periodos[id].nombre}</button>)}</div>
-<QuarterlyReport key={contextoTrabajo} ipc={ipcRenderer} contexto={contextoTrabajo} grupo={grupoActual} periodo={configCiclo.periodos[trimestre]} trimestre={trimestre} alumnos={resumen || []} variante="primaria" /></div>
+<QuarterlyReport key={contextoTrabajo} ipc={ipcRenderer} contexto={contextoTrabajo} grupo={grupoActual} periodo={configCiclo.periodos[trimestre]} trimestre={trimestre} alumnos={resumen || []} calendario={configCiclo} variante="primaria" /></div>
       );
     }
 
