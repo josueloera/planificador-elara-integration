@@ -9,6 +9,15 @@ on:
       - '.github/workflows/build.yml'
 
   workflow_dispatch:
+    inputs:
+      mac_run_id:
+        description: 'Successful run ID containing the verified release-mac artifact'
+        required: false
+        type: string
+      windows_run_id:
+        description: 'Successful run ID containing the verified release-windows artifact'
+        required: false
+        type: string
 
 
 
@@ -102,6 +111,8 @@ jobs:
 
   build-windows:
 
+    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.mac_run_id == '' && inputs.windows_run_id == '') }}
+
     permissions:
 
       contents: read
@@ -175,6 +186,8 @@ jobs:
 
 
   build-mac:
+
+    if: ${{ github.event_name != 'workflow_dispatch' || (inputs.mac_run_id == '' && inputs.windows_run_id == '') }}
 
     permissions:
 
@@ -311,7 +324,11 @@ jobs:
 
   publish:
 
+    if: ${{ always() && needs.prepare.result == 'success' && ((inputs.mac_run_id != '' && inputs.windows_run_id != '') || (needs.build-windows.result == 'success' && needs.build-mac.result == 'success')) }}
+
     permissions:
+
+      actions: read
 
       contents: write
 
@@ -343,12 +360,32 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
 
+        if: ${{ inputs.mac_run_id == '' && inputs.windows_run_id == '' }}
+
         with:
 
           pattern: release-*
 
           merge-multiple: true
 
+          path: release
+
+      - name: Download verified macOS artifact from a prior run
+        if: ${{ inputs.mac_run_id != '' && inputs.windows_run_id != '' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-mac
+          run-id: ${{ inputs.mac_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: release
+
+      - name: Download verified Windows artifact from a prior run
+        if: ${{ inputs.mac_run_id != '' && inputs.windows_run_id != '' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-windows
+          run-id: ${{ inputs.windows_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           path: release
 
       - name: Validate all update files and hashes
