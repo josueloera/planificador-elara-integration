@@ -107,6 +107,8 @@ const TIPOS_EVENTO = {
 };
 
 function App() {
+  const [holidaySeason, setHolidaySeason] = useState(() => new Date().getMonth() === 11);
+  useEffect(() => { const now = new Date(); const boundary = holidaySeason ? new Date(now.getFullYear() + 1, 0, 1) : new Date(now.getFullYear(), 11, 1); const timer = setTimeout(() => setHolidaySeason(new Date().getMonth() === 11), Math.max(0, boundary.getTime() - now.getTime())); return () => clearTimeout(timer); }, [holidaySeason]);
   const [vista, setVista] = useState('MENU');
   const [tutorialInicialAbierto, setTutorialInicialAbierto] = useState(false);
   const [grupoActual, setGrupoActual] = useState({ id: 1, grado: 3, seccion: 'A', disciplina_id: 1, nombre_disciplina: 'Primaria', tipo: 'Primaria' });
@@ -760,7 +762,7 @@ function App() {
         <div className="pantalla-menu">
           <div className="menu-header-zone">
             <div className="menu-header-glow"></div>
-            <img src="./elara-icon.png" alt="Elara" style={{width:100,height:100,borderRadius:22}} /><h1 className="titulo-principal">ELARA</h1>
+            <div className={`elara-brand ${holidaySeason ? 'holiday' : ''}`}><div className="holiday-lights" aria-hidden="true">{['#e63946','#ffd166','#06d6a0','#4dabf7','#c77dff','#ff8c42','#e63946','#ffd166','#06d6a0','#4dabf7','#c77dff','#ff8c42'].map((color,i)=><i key={i} style={{'--bulb':color,'--delay':`${i*0.13}s`}} />)}</div><img src="./elara-icon.png" alt="Elara" style={{width:100,height:100,borderRadius:22}} /><h1 className="titulo-principal">ELARA</h1></div>
             <p className="menu-subtitle">Ciclo Escolar 2026 - 2027 </p>
             {licenciaInfo && (
               <div style={{display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '15px', marginTop: '10px'}}>
