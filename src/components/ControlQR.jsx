@@ -524,7 +524,11 @@ export default function ControlQR({
     setEditandoActividad({
       nombreOriginal: act.nombre,
       nombre: act.nombre,
-      campo: act.campo || camposDisponibles[0]
+      campo: act.campo || camposDisponibles[0],
+      fecha: act.fecha || fechaActualQR,
+      alumno_ids: Array.isArray(act.alumno_ids) ? act.alumno_ids : alumnos.map(a => a.id),
+      modo: act.modo || 'TODOS',
+      categoria: act.categoria || 'TRABAJO'
     });
     setCreandoNuevaActividad(false);
   };
@@ -543,7 +547,9 @@ export default function ControlQR({
 
     if (ipcRenderer) {
       try {
-        await ipcRenderer.invoke('update-actividad-fecha', fechaActualQR, nombreOrig, nuevoNom, nuevoCmp, grupoActual?.id);
+        await ipcRenderer.invoke('move-qr-actividad', grupoActual?.id, fechaActualQR, editandoActividad.fecha, nombreOrig, {
+          nombre: nuevoNom, campo: nuevoCmp, alumno_ids: editandoActividad.alumno_ids, modo: editandoActividad.modo, categoria: editandoActividad.categoria
+        });
       } catch (err) {
         showToast?.(err.message); return;
       }
@@ -551,14 +557,31 @@ export default function ControlQR({
 
     setTrabajosDia(prev => (prev || []).map(t => {
       if (t.nombre_trabajo === nombreOrig) {
-        return { ...t, nombre_trabajo: nuevoNom, campo: nuevoCmp };
+        return { ...t, nombre_trabajo: nuevoNom, campo: nuevoCmp, fecha: editandoActividad.fecha };
       }
       return t;
     }));
 
+    const fechaDestino = editandoActividad.fecha;
+    setEditandoActividad(null);
+    if (fechaDestino !== fechaActualQR) {
+      setFechaActualQR(fechaDestino);
+      onDateChanged?.(fechaDestino);
+    }
     await cargarAsignaciones();
-    removerActividadCreada(nombreOrig);
-    guardarActividadCreada(nuevoNom, nuevoCmp);
+    try {
+      const oldKey = `actividades_creadas_${grupoActual?.id || 'default'}_${fechaActualQR}`;
+      const oldMap = JSON.parse(localStorage.getItem(oldKey) || '{}');
+      delete oldMap[nombreOrig];
+      localStorage.setItem(oldKey, JSON.stringify(oldMap));
+      localStorage.setItem(`qr_migrado_${oldKey}`, JSON.stringify(oldMap));
+      const newKey = `actividades_creadas_${grupoActual?.id || 'default'}_${fechaDestino}`;
+      const newMap = JSON.parse(localStorage.getItem(newKey) || '{}');
+      newMap[nuevoNom] = nuevoCmp;
+      localStorage.setItem(newKey, JSON.stringify(newMap));
+      localStorage.setItem(`qr_migrado_${newKey}`, JSON.stringify(newMap));
+      if (fechaDestino === fechaActualQR) setActividadesCreadas(newMap);
+    } catch (error) { console.error('No se pudo actualizar la copia local de la actividad QR:', error); }
 
     if (tituloTrabajo === nombreOrig) {
       setTituloTrabajo(nuevoNom);
@@ -1658,6 +1681,18 @@ export default function ControlQR({
                               );
                             })}
                           </select>
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: '11px', fontWeight: 'bold', color: '#2b6cb0', marginBottom: '4px' }}>Fecha de la actividad:</label>
+                          <input type="date" value={editandoActividad.fecha} onChange={e => setEditandoActividad({ ...editandoActividad, fecha: e.target.value })} style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e0', boxSizing: 'border-box' }} />
+                        </div>
+
+                        <div style={{ gridColumn: '1 / -1' }}>
+                          <label style={{ display: 'block', fontSize: '11px', fontWeight: 'bold', color: '#2b6cb0', marginBottom: '6px' }}>Alumnos destinatarios:</label>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', maxHeight: '130px', overflowY: 'auto' }}>
+                            {alumnos.map(a => <label key={a.id} style={{ fontSize: '12px', color: '#334155' }}><input type="checkbox" checked={editandoActividad.alumno_ids.some(id => String(id) === String(a.id))} onChange={e => setEditandoActividad({ ...editandoActividad, alumno_ids: e.target.checked ? [...editandoActividad.alumno_ids, a.id] : editandoActividad.alumno_ids.filter(id => String(id) !== String(a.id)) })} /> {a.nombre}</label>)}
+                          </div>
                         </div>
 
                         <div className="android-qr-row" style={{ display: 'flex', gap: '6px' }}>
