@@ -76,6 +76,30 @@ function registerQrAssignments({ ipcMain, all, run, transaction, grupoValido, no
     });
     onChange(g); return result;
   });
+  ipcMain.handle('move-qr-actividad', async (_, g, fechaOrigen, fechaDestino, nombreOriginal, actividad) => {
+    g = grupoValido(g); checkDate(fechaOrigen); checkDate(fechaDestino);
+    const result = await transaction(async () => {
+      const nombre = String(actividad.nombre || '').trim();
+      if (!nombre) throw new Error('Escribe el nombre de la actividad.');
+      const origen = await read(dayKey(g, fechaOrigen), []);
+      const actual = origen.find(a => a.nombre === nombreOriginal) || (await list(g, fechaOrigen, fechaOrigen)).find(a => a.nombre === nombreOriginal);
+      if (!actual) throw new Error('No se encontró la actividad en su fecha original.');
+      const destino = fechaOrigen === fechaDestino ? origen : await read(dayKey(g, fechaDestino), []);
+      if (destino.some(a => a.nombre === nombre && (fechaOrigen !== fechaDestino || a.nombre !== nombreOriginal))) throw new Error('Ya existe una actividad con ese nombre en la fecha destino.');
+      const ids = idsValidos(actividad.alumno_ids, await roster(g));
+      const entregas = await all('SELECT t.alumno_id FROM trabajos_qr t JOIN alumnos a ON a.id = t.alumno_id WHERE a.grupo_id = ? AND (t.grupo_id = ? OR t.grupo_id IS NULL) AND t.fecha = ? AND t.nombre_trabajo = ?', [g, g, fechaOrigen, nombreOriginal]);
+      if (entregas.some(t => !ids.includes(Number(t.alumno_id)))) throw new Error('La actividad ya tiene calificaciones para alumnos que quedarían fuera. Conserva esos alumnos asignados para moverla.');
+      const updated = { ...actual, nombre, campo: actividad.campo || actual.campo, modo: actividad.modo || actual.modo, alumno_ids: ids };
+      if (fechaOrigen === fechaDestino) await write(dayKey(g, fechaOrigen), origen.map(a => a.nombre === nombreOriginal ? updated : a));
+      else {
+        await write(dayKey(g, fechaOrigen), origen.filter(a => a.nombre !== nombreOriginal));
+        await write(dayKey(g, fechaDestino), [...destino, updated]);
+      }
+      await run('UPDATE trabajos_qr SET fecha = ?, nombre_trabajo = ?, campo = ? WHERE fecha = ? AND nombre_trabajo = ? AND (grupo_id = ? OR grupo_id IS NULL) AND alumno_id IN (SELECT id FROM alumnos WHERE grupo_id = ?)', [fechaDestino, nombre, updated.campo, fechaOrigen, nombreOriginal, g, g]);
+      return { ...updated, fecha: fechaDestino };
+    });
+    onChange(g); return result;
+  });
   // Se ejecuta dentro de la misma transacción que las mutaciones QR existentes.
   const beforeMutation = async (channel, args) => {
     if (channel === 'save-trabajo-qr') {

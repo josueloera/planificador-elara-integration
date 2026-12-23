@@ -8,6 +8,7 @@ const helper = import('data:text/javascript;base64,' + fs.readFileSync(require('
 async function fixture(t, variant) {
   const db = new sqlite3.Database(':memory:');
   const run = (sql, params = []) => new Promise((resolve, reject) => db.run(sql, params, function(e) { e ? reject(e) : resolve(this); }));
+  const all = (sql, params = []) => new Promise((resolve, reject) => db.all(sql, params, (e, rows) => e ? reject(e) : resolve(rows || [])));
   t.after(() => new Promise(resolve => db.close(resolve)));
   for (const sql of [
     'CREATE TABLE configuracion (llave TEXT PRIMARY KEY, valor TEXT)',
@@ -28,7 +29,7 @@ async function fixture(t, variant) {
     await api.beforeQrMutation('save-trabajo-qr',[null,id,'LENGUAJES',nombre,fecha,nota,1]);
     await run('INSERT INTO trabajos_qr (alumno_id,grupo_id,nombre_trabajo,campo,fecha,valor) VALUES (?,1,?,?,?,?)',[id,nombre,'LENGUAJES',fecha,nota]);
   });
-  return { api, invoke, save, work, run };
+  return { api, invoke, save, work, run, all };
 }
 for (const variant of ['primaria','secundaria']) {
   test(`${variant}: grupo mixto, tareas sin entregar y denominadores individuales`, async t => {
@@ -71,6 +72,20 @@ for (const variant of ['primaria','secundaria']) {
     await f.api.transaction(()=>f.api.beforeQrMutation('delete-actividad-fecha',[null,'2026-10-12','Renombrada',1]));
     list=await f.invoke('get-qr-actividades',1,'2026-10-12','2026-10-12');
     assert.equal(list.some(a=>a.nombre==='Renombrada'),false);
+  });
+  test(`${variant}: mover actividad cambia fecha de calificaciones y destinatarios`, async t => {
+    const f = await fixture(t, variant);
+    await f.save('Proyecto', 'TODOS', [1, 2]);
+    await f.work(1, 'Proyecto', 9);
+    const moved = await f.invoke('move-qr-actividad', 1, '2026-10-12', '2027-01-15', 'Proyecto', {
+      nombre: 'Proyecto corregido', campo: 'LENGUAJES', modo: 'TODOS', alumno_ids: [1, 3]
+    });
+    assert.equal(moved.fecha, '2027-01-15');
+    assert.deepEqual(await f.invoke('get-qr-actividades', 1, '2026-10-12', '2026-10-12'), []);
+    const destination = await f.invoke('get-qr-actividades', 1, '2027-01-15', '2027-01-15');
+    assert.deepEqual(destination.map(a => [a.nombre, a.alumno_ids]), [['Proyecto corregido', [1, 3]]]);
+    const grades = await f.all('SELECT alumno_id, fecha, nombre_trabajo, valor FROM trabajos_qr');
+    assert.deepEqual(grades.map(row => [row.alumno_id, row.fecha, row.nombre_trabajo, row.valor]), [[1, '2027-01-15', 'Proyecto corregido', 9]]);
   });
 }
 
